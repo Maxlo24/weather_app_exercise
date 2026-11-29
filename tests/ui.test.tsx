@@ -4,9 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { App } from '../src/renderer/App';
 import type { HomeAgentBridge } from '../src/shared/bridge';
-import { normalizeWeather } from '../src/shared/weather';
-import { paris, weatherFixture } from './fixtures';
-const result = normalizeWeather(weatherFixture(), paris, 'metric', { relative: 1 }, new Date('2026-11-29T09:15:00Z'));
+import { paris, weatherResult as result } from './fixtures';
 afterEach(cleanup);
 function bridge(overrides: Partial<HomeAgentBridge> = {}) {
   window.homeAgent = {

@@ -3,18 +3,30 @@ import React from 'react';
 import { afterEach, expect, it } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App } from '../src/renderer/App';
-import { ConversationManager, ConversationStore } from '../src/main/conversations';
-import type { AgentReply, Settings } from '../src/shared/types';
-import { normalizeWeather } from '../src/shared/weather';
-import { paris, weatherFixture } from './fixtures';
+import type { AgentReply, Conversation, Settings } from '../src/shared/types';
+import { weatherResult } from './fixtures';
 afterEach(cleanup);
 const settings: Settings = { units: 'metric', activeProviderId: 'local', providers: [{ id: 'local', name: 'Local', type: 'custom', baseURL: 'http://127.0.0.1:1234/v1', model: 'fixture' }] };
 function setup() {
-  const store = new ConversationStore({ read: () => undefined, write: () => {} });
-  const manager = new ConversationManager(store, { getSettings: () => settings, makeAgent: chat => {
-    const prior = chat.messages.filter(m => m.role === 'user').map(m => m.text);
-    return { run: async text => { const reply: AgentReply = { kind: 'message', text: `Answer: ${text}. Previous: ${prior.join(',') || 'none'}` }; prior.push(text); return reply; }, selectLocation: async () => ({ kind: 'message', text: 'Selected' }), refreshWeather: async () => ({ kind: 'message', text: 'Refreshed' }) };
-  } });
+  // A UI-only bridge fixture; persistence/session behavior is tested against Python.
+  const records = new Map<string, Conversation>();
+  const store = {
+    create() { const now = new Date().toISOString(); const chat: Conversation = { id: crypto.randomUUID(), title: 'New conversation', createdAt: now, updatedAt: now, messages: [], result: null }; records.set(chat.id, chat); return structuredClone(chat); },
+    get(id: string) { const chat = records.get(id); if (!chat) throw new Error('Conversation not found'); return structuredClone(chat); },
+    list() { return [...records.values()].filter(chat => chat.messages.length).map(({ messages, ...chat }) => ({ ...chat, messageCount: messages.length })); },
+    update(id: string, change: (chat: Conversation) => Conversation) { records.set(id, change(this.get(id))); }
+  };
+  const manager = {
+    open: (id: string) => store.get(id), remove: (id: string) => { records.delete(id); }, cancel: (_id: string) => {},
+    async send(id: string, text: string): Promise<AgentReply> {
+      const chat = store.get(id), prior = chat.messages.filter(m => m.role === 'user').map(m => m.text);
+      const reply: AgentReply = { kind: 'message', text: `Answer: ${text}. Previous: ${prior.join(',') || 'none'}` };
+      store.update(id, value => ({ ...value, title: value.messages.length ? value.title : text, messages: [...value.messages, { id: crypto.randomUUID(), role: 'user', text }, { id: crypto.randomUUID(), role: 'assistant', text: reply.text }] }));
+      return reply;
+    },
+    select: async (_id: string, _candidate: string): Promise<AgentReply> => ({ kind: 'message', text: 'Selected' }),
+    refresh: async (_id: string): Promise<AgentReply> => ({ kind: 'message', text: 'Refreshed' })
+  };
   window.homeAgent = {
     getSettings: async () => settings, saveSettings: async next => next, testProvider: async () => 'Connected', listModels: async () => [],
     listConversations: async () => store.list(), createConversation: async () => store.create(), getConversation: async id => manager.open(id), deleteConversation: async id => manager.remove(id),
@@ -55,7 +67,7 @@ it('deletes old conversations and returns home when the active one is deleted', 
 });
 it('shows a restored weather snapshot with its saved-data label', async () => {
   const { store } = setup(); const chat = store.create();
-  const result = normalizeWeather(weatherFixture(), paris, 'metric', { relative: 0 }, new Date('2026-11-29T09:15:00Z'));
+  const result = { ...weatherResult, requestedDate: '2026-11-29' };
   store.update(chat.id, current => ({ ...current, title: 'Paris snapshot', messages: [{ id: 'u', role: 'user', text: 'Paris weather' }, { id: 'a', role: 'assistant', text: 'Saved Paris weather', resultId: result.id }], result, intent: 'current' }));
   render(<App />); fireEvent.click(await screen.findByRole('button', { name: 'Open conversation: Paris snapshot' }));
   await screen.findByRole('heading', { name: 'Current conditions' });

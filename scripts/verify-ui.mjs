@@ -5,9 +5,8 @@ import { createRequire } from 'node:module';
 import { mkdir } from 'node:fs/promises';
 
 await mkdir('artifacts', { recursive: true });
-await build({ stdin: { contents: "export { normalizeWeather } from './src/shared/weather'; export { paris, weatherFixture } from './tests/fixtures';", resolveDir: process.cwd() }, bundle: true, platform: 'node', format: 'cjs', outfile: 'artifacts/ui-fixture.cjs' });
-const { normalizeWeather, paris, weatherFixture } = createRequire(import.meta.url)('../artifacts/ui-fixture.cjs');
-const result = normalizeWeather(weatherFixture(), paris, 'metric', { relative: 1 }, new Date('2026-11-29T09:15:00Z'));
+await build({ stdin: { contents: "export { weatherResult } from './tests/fixtures';", resolveDir: process.cwd() }, bundle: true, platform: 'node', format: 'cjs', outfile: 'artifacts/ui-fixture.cjs' });
+const { weatherResult: result } = createRequire(import.meta.url)('../artifacts/ui-fixture.cjs');
 const server = await createServer({ server: { host: '127.0.0.1', port: 5174, strictPort: true } }); await server.listen();
 const browser = await chromium.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true });
 const errors = [];

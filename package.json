@@ -7,29 +7,33 @@
   "license": "Apache-2.0",
   "type": "module",
   "main": "out/main/index.cjs",
-  "engines": { "node": ">=22.12.0" },
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "postinstall": "node node_modules/electron/install.js",
     "build": "node scripts/build.mjs",
-    "build:mac": "npm run typecheck && npm run build && electron-builder --mac --dir",
+    "build:mac": "npm run typecheck && npm run build && npm run build:python && electron-builder --mac --dir",
+    "build:python": "node scripts/build-python.mjs",
+    "setup:python": "uv sync --locked --python 3.12",
     "typecheck": "tsc --noEmit",
-    "pretest": "node scripts/build-node.mjs",
-    "test": "vitest run",
+    "test": "npm run test:python && npm run test:ui",
+    "test:python": "node scripts/python.mjs -m pytest -q",
+    "test:ui": "vitest run",
     "mcp": "node out/mcp/stdio.cjs",
     "verify:ui": "node scripts/verify-ui.mjs",
     "verify:desktop": "node scripts/verify-desktop.mjs",
     "verify:models": "node scripts/verify-model-discovery.mjs",
     "verify:conversations": "node scripts/verify-conversations.mjs",
-    "verify:live": "node scripts/verify-live.mjs"
+    "verify:live": "node scripts/verify-live.mjs",
+    "pretest:ui": "node scripts/build-node.mjs"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
     "leaflet": "^1.9.4",
     "lucide-react": "^0.468.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "zod": "^4.0.0"
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@testing-library/react": "^16.3.0",
@@ -46,15 +50,34 @@
     "playwright": "^1.56.0",
     "typescript": "^5.9.0",
     "vite": "^6.4.6",
-    "vitest": "^3.2.4"
+    "vitest": "^3.2.4",
+    "@modelcontextprotocol/sdk": "^1.32.2"
   },
   "build": {
     "appId": "org.homeagent.desktop",
     "productName": "Home Agent",
-    "directories": { "output": "release" },
-    "files": ["out/**/*", "package.json"],
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "out/main/**/*",
+      "out/preload/**/*",
+      "out/renderer/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "out/python-backend/home-agent-backend",
+        "to": "python-backend"
+      }
+    ],
     "asar": true,
     "npmRebuild": false,
-    "mac": { "category": "public.app-category.weather", "identity": null, "target": "dir", "icon": "assets/icon.png" }
+    "mac": {
+      "category": "public.app-category.weather",
+      "identity": null,
+      "target": "dir",
+      "icon": "assets/icon.png"
+    }
   }
 }
