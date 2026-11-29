@@ -179,3 +179,13 @@ cython_debug/
 #  refer to https://docs.cursor.com/context/ignore-files
 .cursorignore
 .cursorindexingignore
+
+# Home Agent
+node_modules/
+out/
+release/
+coverage/
+artifacts/
+.superpowers/
+.worktrees/
+.env.*

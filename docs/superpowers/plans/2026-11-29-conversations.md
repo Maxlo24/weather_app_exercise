@@ -1,0 +1,14 @@
+# Conversation navigation and history
+
+User request: Home Agent returns to the home page; support starting, reopening, and removing conversations. Implementation extends the original session-only history to local history on this Mac, as surfaced before implementation.
+
+- [x] Add a local atomic conversation store and manager with per-conversation agent context; test persistence, deletion, isolation, and cancellation/late replies.
+- [x] Add typed history/create/open/delete IPC and route agent operations by conversation ID. Restore visible context after restart; re-resolve saved locations before a fresh weather fetch.
+- [x] Make the logo go home, add New conversation and Conversations controls, show recent chats, and mark restored weather as saved data. Test navigation, reopening, deletion, and stale-response isolation.
+- [x] Verify the complete flow and persistence in Electron with temporary data and a local fixture provider. Review, update README, rebuild macOS, and verify the packaged app.
+
+UI: a compact recent list below the home composer and a Conversations drawer accessible from the toolbar. Each row opens the chat and has a separate delete action. Returning home does not delete the chat. New conversation returns to a blank composer; the first message creates its record, avoiding empty saved chats. Deleting the active conversation returns home. History stays local, uses original weather timestamps, and contains no configured provider credentials.
+
+Verification: store/manager, agent restore/refresh, and UI tests observed RED→GREEN. Cancellation during creation and deletion during an asynchronous open have dedicated regression checks. Full suite and typecheck pass. Real Electron checks passed home navigation, isolated new chat context, reopening, context after restart, deletion on disk, and navigation cancellation using a local fixture API with temporary user data. Browser checks pass for weather, settings/model discovery, clarification, and narrow layout. Native home/recent and history drawer screenshots inspected.
+
+Fresh review found no Critical/Important issues. Its recovery finding was verified and fixed: failed initial history creation now returns the original question to the composer and explains the error, preventing a visible transcript that differs from saved history. Regression observed RED→GREEN. No deferred findings remain. README documents local persistence and deletion. Final verification: 69/69 tests pass, typecheck passes, and macOS packaging passes. The rebuilt Home Agent.app passes the full conversation workflow after multiple actual app restarts, including deletion persistence and cancellation isolation. Packaged model discovery also passes. All desktop checks use temporary data and a local fixture provider; user settings/history are untouched. Source remains uncommitted and Git history was not changed.

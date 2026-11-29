@@ -1,0 +1,60 @@
+{
+  "name": "home-agent",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A desktop weather agent with verified live data and MCP tools",
+  "author": "Home Agent contributors",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "out/main/index.cjs",
+  "engines": { "node": ">=22.12.0" },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "postinstall": "node node_modules/electron/install.js",
+    "build": "node scripts/build.mjs",
+    "build:mac": "npm run typecheck && npm run build && electron-builder --mac --dir",
+    "typecheck": "tsc --noEmit",
+    "pretest": "node scripts/build-node.mjs",
+    "test": "vitest run",
+    "mcp": "node out/mcp/stdio.cjs",
+    "verify:ui": "node scripts/verify-ui.mjs",
+    "verify:desktop": "node scripts/verify-desktop.mjs",
+    "verify:models": "node scripts/verify-model-discovery.mjs",
+    "verify:conversations": "node scripts/verify-conversations.mjs",
+    "verify:live": "node scripts/verify-live.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "leaflet": "^1.9.4",
+    "lucide-react": "^0.468.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@testing-library/react": "^16.3.0",
+    "@testing-library/user-event": "^14.6.1",
+    "@types/leaflet": "^1.9.20",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.7.0",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.0.0",
+    "esbuild": "^0.25.0",
+    "jsdom": "^26.0.0",
+    "playwright": "^1.56.0",
+    "typescript": "^5.9.0",
+    "vite": "^6.4.6",
+    "vitest": "^3.2.4"
+  },
+  "build": {
+    "appId": "org.homeagent.desktop",
+    "productName": "Home Agent",
+    "directories": { "output": "release" },
+    "files": ["out/**/*", "package.json"],
+    "asar": true,
+    "npmRebuild": false,
+    "mac": { "category": "public.app-category.weather", "identity": null, "target": "dir", "icon": "assets/icon.png" }
+  }
+}
