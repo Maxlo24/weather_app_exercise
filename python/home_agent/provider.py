@@ -20,49 +20,68 @@ _ENCODED_DOT_SEGMENTS = {"%2e": ".", ".%2e": "..", "%2e.": "..", "%2e%2e": ".."}
 
 
 class _ProviderPayload(BaseModel):
+    """Shared strict validation rules for provider response payloads."""
+
     model_config = ConfigDict(strict=True)
 
 
 class _FunctionCall(_ProviderPayload):
+    """Validated function name and JSON argument string from a provider."""
+
     name: str = Field(min_length=1)
     arguments: str = Field(max_length=20_000)
 
 
 class _ToolCall(_ProviderPayload):
+    """Validated function tool call with its provider-issued identifier."""
+
     id: str = Field(min_length=1)
     type: Literal["function"]
     function: _FunctionCall
 
 
 class _Reply(_ProviderPayload):
+    """Assistant message content and optional requested tool calls."""
+
     content: str | None = None
     tool_calls: list[_ToolCall] = Field(default_factory=list, max_length=8)
 
 
 class _Choice(_ProviderPayload):
+    """A single message choice returned by the provider."""
+
     message: _Reply
 
 
 class _Completion(_ProviderPayload):
+    """Chat-completion response containing at least one choice."""
+
     choices: list[_Choice] = Field(min_length=1)
 
 
 class _ModelEntry(_ProviderPayload):
+    """A discovered model identifier and optional capability metadata."""
+
     id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150)]
     name: str | None = Field(default=None, max_length=500)
     capabilities: object = None
 
 
 class _ModelList(_ProviderPayload):
+    """Validated response from the provider's model-list endpoint."""
+
     data: list[_ModelEntry] = Field(max_length=10_000)
 
 
 class _Capabilities(_ProviderPayload):
+    """Optional provider flags for chat completion and function calling."""
+
     completion_chat: bool = False
     function_calling: bool = False
 
 
 def _parse_ipv4_part(value: str) -> int:
+    """Parse a browser-compatible decimal, octal, or hexadecimal IPv4 part."""
     if value.startswith("0x"):
         return int(value[2:] or "0", 16)
     base = 8 if len(value) > 1 and value.startswith("0") else 10
@@ -70,6 +89,7 @@ def _parse_ipv4_part(value: str) -> int:
 
 
 def _canonical_host(host: str, ipv6: bool) -> str:
+    """Normalize host spelling before applying provider destination policy."""
     if ipv6:
         if "%" in host:
             raise ValueError(_INVALID_URL)
@@ -91,6 +111,7 @@ def _canonical_host(host: str, ipv6: bool) -> str:
 
 
 def _endpoint(base_url: str, endpoint: str) -> str:
+    """Validate a base URL and build its canonical provider endpoint."""
     if not isinstance(base_url, str):
         raise ValueError(_INVALID_URL)
     root = base_url.strip()
@@ -134,14 +155,17 @@ def _endpoint(base_url: str, endpoint: str) -> str:
 
 
 def provider_endpoint(base_url: str) -> str:
+    """Return the validated chat-completions endpoint for a provider URL."""
     return _endpoint(base_url, "/chat/completions")
 
 
 def models_endpoint(base_url: str) -> str:
+    """Return the validated model-discovery endpoint for a provider URL."""
     return _endpoint(base_url, "/models")
 
 
 def redact_error(error: object, secrets: Iterable[str] = ()) -> str:
+    """Remove configured secrets and common key patterns from error text."""
     message = str(error) if isinstance(error, Exception) else "Something went wrong. Please retry."
     for secret in sorted(filter(None, secrets), key=len, reverse=True):
         message = message.replace(secret, "[redacted]")
@@ -150,6 +174,7 @@ def redact_error(error: object, secrets: Iterable[str] = ()) -> str:
 
 
 def _auth_headers(endpoint: str, api_key: str | None, missing_message: str) -> dict[str, str]:
+    """Build bearer headers, allowing missing keys only for loopback providers."""
     if not api_key and urlsplit(endpoint).hostname not in _LOOPBACK:
         raise ValueError(missing_message)
     return {"Authorization": f"Bearer {api_key}"} if api_key else {}
@@ -159,6 +184,7 @@ async def _request(
     client: httpx.AsyncClient | None, method: str, endpoint: str, headers: dict[str, str],
     *, timeout: float, timeout_message: str, body: dict | None = None,
 ) -> httpx.Response:
+    """Send a bounded provider request with redirect and cancellation checks."""
     resource = nullcontext(client) if client is not None else httpx.AsyncClient()
     try:
         async with resource as active_client:
@@ -185,6 +211,7 @@ async def _request(
 async def list_provider_models(
     connection: dict, client: httpx.AsyncClient | None = None,
 ) -> list[dict]:
+    """Discover, validate, and deduplicate the provider's available models."""
     endpoint = models_endpoint(connection.get("baseURL"))
     headers = _auth_headers(endpoint, connection.get("apiKey"), "Enter an API key before loading models.")
     response = await _request(
@@ -233,6 +260,7 @@ async def request_completion(
     profile: dict, messages: list[dict], tools: list[dict],
     client: httpx.AsyncClient | None = None, force_tool: bool = False,
 ) -> dict:
+    """Request a chat completion and validate its assistant tool-call payload."""
     endpoint = provider_endpoint(profile.get("baseURL"))
     model = profile.get("model")
     if not isinstance(model, str) or not model.strip():
@@ -270,6 +298,7 @@ async def request_completion(
 
 
 async def test_provider(profile: dict, client: httpx.AsyncClient | None = None) -> str:
+    """Verify authentication and tool calling with a harmless connection check."""
     reply = await request_completion(
         profile,
         [{"role": "user", "content": "Call connection_check with ok=true. Do not write prose."}],

@@ -14,6 +14,8 @@ Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max
 
 
 class Profile(BaseModel):
+    """Validated named LLM provider configuration and optional API key."""
+
     model_config = ConfigDict(strict=True)
     id: Name
     name: Name
@@ -24,6 +26,8 @@ class Profile(BaseModel):
 
 
 class SettingsModel(BaseModel):
+    """Validated provider profiles, active provider, and unit preferences."""
+
     model_config = ConfigDict(strict=True)
     providers: list[Profile] = Field(min_length=1, max_length=8)
     activeProviderId: str = Field(max_length=80)
@@ -31,10 +35,12 @@ class SettingsModel(BaseModel):
 
 
 def defaults() -> dict:
+    """Return fresh default provider and unit settings."""
     return {"activeProviderId": "mistral", "units": "metric", "providers": [{"id": "mistral", "name": "Mistral", "type": "mistral", "baseURL": "https://api.mistral.ai/v1", "model": "mistral-small-latest"}]}
 
 
 def validate_settings(value: dict) -> dict:
+    """Validate preferences, unique provider IDs, and destination URLs."""
     try:
         parsed = SettingsModel.model_validate(value).model_dump(exclude_none=True)
     except ValueError:
@@ -48,13 +54,17 @@ def validate_settings(value: dict) -> dict:
 
 
 class SettingsStore:
+    """Manage preferences and credentials using Electron's native crypto adapter."""
+
     def __init__(self, path: Path, crypto):
+        """Initialize default settings and the host-provided crypto callback."""
         self.path = path
         self.crypto = crypto
         self.settings = defaults()
         self.encrypted = False
 
     async def load(self):
+        """Restore preferences and decrypt saved keys through the native host."""
         self.encrypted = bool(await self.crypto("available"))
         try:
             if not self.path.exists():
@@ -76,9 +86,11 @@ class SettingsStore:
             self.settings = defaults()
 
     def private_settings(self):
+        """Return an independent settings copy including in-memory API keys."""
         return copy.deepcopy(self.settings)
 
     def public_settings(self):
+        """Return settings with key-presence flags instead of API key values."""
         result = self.private_settings()
         result["credentialStorage"] = "encrypted" if self.encrypted else "session"
         for profile in result["providers"]:
@@ -86,6 +98,7 @@ class SettingsStore:
         return result
 
     def _credentials(self, profile):
+        """Reuse a saved key only for the same provider ID and destination."""
         previous = next((p for p in self.settings["providers"] if p["id"] == profile["id"]), None)
         if "apiKey" not in profile and previous and provider_endpoint(previous["baseURL"]) == provider_endpoint(profile["baseURL"]):
             if "apiKey" in previous:
@@ -93,6 +106,7 @@ class SettingsStore:
         return profile
 
     def profile_for_test(self, value):
+        """Validate unsaved provider settings and apply destination-bound keys."""
         try:
             profile = Profile.model_validate(value).model_dump(exclude_none=True)
         except ValueError:
@@ -101,6 +115,7 @@ class SettingsStore:
         return self._credentials(profile)
 
     def connection_for_models(self, value):
+        """Prepare discovery credentials without requiring a selected model."""
         # Discovery deliberately does not require a model ID.
         if not isinstance(value, dict):
             raise ValueError("Check the provider connection.")
@@ -108,6 +123,7 @@ class SettingsStore:
         return {key: profile[key] for key in ("id", "baseURL", "apiKey") if key in profile}
 
     async def save(self, value):
+        """Persist validated preferences with native-encrypted credential blobs."""
         next_settings = validate_settings(value)
         secrets = {}
         for profile in next_settings["providers"]:

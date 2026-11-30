@@ -26,8 +26,10 @@ _WEATHER_DESCRIPTION = (
 
 
 def create_weather_server(services: WeatherServices | None = None, elicitation: bool = False) -> Server:
+    """Register the public weather tools on an MCP server."""
     @asynccontextmanager
     async def lifespan(_: Server) -> AsyncIterator[WeatherServices]:
+        """Reuse supplied services or manage a server-owned service instance."""
         if services is not None:
             yield services
         else:
@@ -56,10 +58,12 @@ def create_weather_server(services: WeatherServices | None = None, elicitation: 
 
     @server.list_tools()
     async def list_tools() -> list[types.Tool]:
+        """Return the registered public weather tool definitions."""
         return tools
 
     @server.call_tool()
     async def call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        """Dispatch a weather tool and optionally elicit an ambiguous location."""
         context = server.request_context
         weather = context.lifespan_context
         if name == "get_weather":
@@ -101,6 +105,7 @@ def create_weather_server(services: WeatherServices | None = None, elicitation: 
 
 
 async def run_stdio() -> None:
+    """Serve weather tools over standard input and output."""
     server = create_weather_server(elicitation=True)
     async with stdio_server() as (reader, writer):
         await server.run(reader, writer, server.create_initialization_options())

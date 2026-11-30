@@ -32,15 +32,23 @@ _Progress = Callable[[dict[str, str]], None]
 
 
 class _WeatherTools(Protocol):
+    """Tool catalog and operations required by the weather agent."""
+
     tools: list[dict]
 
-    async def call(self, name: str, args: dict) -> dict: ...
+    async def call(self, name: str, args: dict) -> dict:
+        """Execute a named MCP tool with JSON arguments."""
+        ...
 
-    def select(self, id: str) -> dict: ...
+    def select(self, id: str) -> dict:
+        """Accept a user-selected location and return its resolution."""
+        ...
 
 
 @dataclass(slots=True)
 class _WorkingTurn:
+    """Track messages, tool rounds, and location choices for one turn."""
+
     messages: list[dict]
     start: int
     rounds: int = 0
@@ -50,23 +58,28 @@ class _WorkingTurn:
 
 @dataclass(slots=True)
 class _Weather:
+    """Keep the last weather result with its fetch arguments and intent."""
+
     args: dict
     result: dict
     intent: str
 
 
 def _report(progress: _Progress | None, stage: str, detail: str) -> None:
+    """Send a progress update when a listener is available."""
     if progress is not None:
         progress({"stage": stage, "detail": detail})
 
 
 def _check_cancellation() -> None:
+    """Stop execution when the current asyncio task has been canceled."""
     task = asyncio.current_task()
     if task is not None and task.cancelling():
         raise asyncio.CancelledError
 
 
 def _status_message(content: str | None) -> str:
+    """Translate a provider control status into fixed application text."""
     try:
         data = json.loads(content or "{}")
     except (ValueError, RecursionError):
@@ -76,10 +89,12 @@ def _status_message(content: str | None) -> str:
 
 
 def _reject_json_constant(value: str) -> None:
+    """Reject nonstandard JSON constants such as NaN and Infinity."""
     raise ValueError("Invalid JSON constant.")
 
 
 def _tool_arguments(call: dict) -> dict:
+    """Decode tool arguments and require a valid JSON object."""
     message = "The provider returned malformed tool arguments. Please retry."
     try:
         args = json.loads(call["function"]["arguments"], parse_constant=_reject_json_constant)
@@ -91,11 +106,14 @@ def _tool_arguments(call: dict) -> dict:
 
 
 class WeatherAgent:
+    """Answer weather questions through a bounded model and tool loop."""
+
     def __init__(
         self, tools: _WeatherTools, client: httpx.AsyncClient | None = None,
         now: Callable[[], datetime] | None = None, history: list[dict] | None = None,
         initial_weather: dict | None = None, timezone: str | tzinfo | None = None,
     ) -> None:
+        """Set up tools, runtime context, and bounded conversation memory."""
         self._tools = tools
         self._client = client
         self._now = now if now is not None else lambda: datetime.now(UTC)
@@ -119,6 +137,7 @@ class WeatherAgent:
             self._turns.append(restored)
 
     async def run(self, message: str, settings: dict, progress: _Progress | None = None) -> dict:
+        """Start a question or continue a pending location clarification."""
         _check_cancellation()
         if not isinstance(message, str) or not message.strip() or len(message) > 4000:
             raise ValueError("Enter a question up to 4,000 characters.")
@@ -138,6 +157,7 @@ class WeatherAgent:
         return await self._loop(turn, settings, progress)
 
     async def select_location(self, id: str, settings: dict, progress: _Progress | None = None) -> dict:
+        """Resume the pending turn after a trusted location choice."""
         _check_cancellation()
         turn = self._pending
         if (turn is None or turn.search_message is None or not turn.candidates
@@ -153,6 +173,7 @@ class WeatherAgent:
         return await self._loop(turn, settings, progress)
 
     async def refresh_weather(self, settings: dict, progress: _Progress | None = None) -> dict:
+        """Refresh the previous weather in current units without a model call."""
         _check_cancellation()
         previous = self._last_weather
         if previous is None and self._initial_weather is not None:
@@ -169,6 +190,7 @@ class WeatherAgent:
         return self._finish_weather(turn, args, result, previous.intent)
 
     async def _confirm_saved_weather(self, saved: dict, progress: _Progress | None) -> _Weather:
+        """Resolve a restored result's location again before refreshing it."""
         original = saved["result"]["location"]
         _report(progress, "resolving", "Confirming the saved location")
         found = await self._tools.call("search_locations", {"query": original["label"]})
@@ -188,16 +210,19 @@ class WeatherAgent:
         return _Weather(args, saved["result"], saved["intent"])
 
     def _finish(self, turn: _WorkingTurn, reply: dict) -> dict:
+        """Save the completed turn in bounded memory and return its reply."""
         turn.messages.append({"role": "assistant", "content": reply["text"]})
         self._turns.append(turn.messages[turn.start:])
         return reply
 
     def _finish_weather(self, turn: _WorkingTurn, args: dict, result: dict, intent: str) -> dict:
+        """Remember validated weather and build its factual reply."""
         text = format_weather_answer(result, intent)
         self._last_weather = _Weather(args, result, intent)
         return self._finish(turn, {"kind": "weather", "result": result, "intent": intent, "text": text})
 
     async def _loop(self, turn: _WorkingTurn, settings: dict, progress: _Progress | None) -> dict:
+        """Execute the logical turn's remaining model and tool rounds."""
         profile_id = settings["activeProviderId"]
         profile = next((p for p in settings["providers"] if p["id"] == profile_id), None)
         if profile is None:

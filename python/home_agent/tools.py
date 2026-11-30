@@ -25,6 +25,8 @@ _TOOL_TIMEOUT = 45
 
 @dataclass
 class _Call:
+    """Track the MCP wire request ID needed to cancel one tool call."""
+
     request_id: types.RequestId | None = None
 
 
@@ -35,9 +37,11 @@ class _ToolSendStream(ObjectSendStream[SessionMessage]):
     """Remember the SDK's wire ID to correlate task cancellation with a tool request."""
 
     def __init__(self, stream: MemoryObjectSendStream[SessionMessage]) -> None:
+        """Wrap the SDK send stream while retaining its resource lifecycle."""
         self._stream = stream
 
     async def send(self, item: SessionMessage) -> None:
+        """Record the tool request ID before sending its protocol message."""
         request = item.message.root
         call = _active_call.get()
         if call is not None and isinstance(request, types.JSONRPCRequest) and request.method == "tools/call":
@@ -46,11 +50,15 @@ class _ToolSendStream(ObjectSendStream[SessionMessage]):
         await self._stream.send(item)
 
     async def aclose(self) -> None:
+        """Close the wrapped MCP send stream."""
         await self._stream.aclose()
 
 
 class WeatherTools:
+    """Expose discovered MCP tools and trusted desktop location selection."""
+
     def __init__(self, session: ClientSession, services: WeatherServices, catalog: list[types.Tool]) -> None:
+        """Bind the MCP session, location services, and discovered tool catalog."""
         self._session = session
         self._services = services
         self.tools = [
@@ -59,6 +67,7 @@ class WeatherTools:
         ]
 
     async def _cancel(self, call: _Call) -> None:
+        """Send a bounded cancellation notification for the tracked tool request."""
         if call.request_id is None:
             return
         with anyio.move_on_after(1, shield=True):
@@ -70,6 +79,7 @@ class WeatherTools:
                 pass
 
     async def call(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
+        """Invoke an MCP tool with timeout, cancellation, and result handling."""
         call = _Call()
         token = _active_call.set(call)
         try:
@@ -98,11 +108,13 @@ class WeatherTools:
         return value
 
     def select(self, id: str) -> dict[str, Any]:
+        """Accept a user-confirmed location through the trusted desktop path."""
         return self._services.accept_candidate(id)
 
 
 @asynccontextmanager
 async def connect_weather_tools(services: WeatherServices | None = None) -> AsyncIterator[WeatherTools]:
+    """Connect the local MCP client and server and manage owned resources."""
     weather = services if services is not None else WeatherServices()
     server = create_weather_server(weather)
     try:

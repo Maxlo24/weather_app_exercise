@@ -13,16 +13,21 @@ from .tools import connect_weather_tools
 
 
 def emit(value):
+    """Write and flush one JSON message to the private protocol stream."""
     sys.stdout.write(json.dumps(value, ensure_ascii=False, allow_nan=False) + "\n")
     sys.stdout.flush()
 
 
 class NativeCrypto:
+    """Correlate Python encryption requests with native Electron replies."""
+
     def __init__(self):
+        """Initialize pending crypto requests and their sequence counter."""
         self.pending = {}
         self.sequence = 0
 
     async def __call__(self, operation, value=None):
+        """Ask Electron for a crypto operation and await its correlated reply."""
         self.sequence += 1
         id = self.sequence
         future = asyncio.get_running_loop().create_future()
@@ -34,6 +39,7 @@ class NativeCrypto:
             self.pending.pop(id, None)
 
     def receive(self, message):
+        """Resolve or reject the pending request matched by a native reply."""
         future = self.pending.get(message.get("cryptoId"))
         if future and not future.done():
             if "error" in message:
@@ -43,12 +49,16 @@ class NativeCrypto:
 
 
 class Application:
+    """Route desktop operations to Python settings, history, and agent services."""
+
     def __init__(self, directory, crypto, tools):
+        """Wire persistent stores and conversation agents to the desktop host."""
         self.settings = SettingsStore(directory / "settings.json", crypto)
         self.history = ConversationStore(directory / "conversations.json")
         self.saving = False
 
         def agent(chat):
+            """Restore an agent's visible history and saved weather context."""
             initial = None
             if chat.get("result"):
                 result = chat["result"]
@@ -58,6 +68,7 @@ class Application:
         self.conversations = ConversationManager(self.history, self.settings.private_settings, agent, lambda id, value: emit({"event": "progress", "value": {**value, "conversationId": id}}))
 
     async def dispatch(self, method, params):
+        """Validate and route a named desktop operation to its backend service."""
         if method == "settings:get":
             return self.settings.public_settings()
         if method == "settings:save":
@@ -107,6 +118,7 @@ class Application:
 
 
 async def run(directory: Path):
+    """Run the worker and MCP connection until the desktop host disconnects."""
     reader = asyncio.StreamReader(limit=8 * 1024 * 1024)
     transport, _ = await asyncio.get_running_loop().connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), sys.stdin.buffer)
     crypto = NativeCrypto()
@@ -117,6 +129,7 @@ async def run(directory: Path):
         application = Application(directory, crypto, tools)
 
         async def request(message):
+            """Handle one correlated request and return a result or redacted error."""
             id = message["id"]
             try:
                 await ready.wait()
@@ -132,6 +145,7 @@ async def run(directory: Path):
                 requests.pop(id, None)
 
         async def read():
+            """Read requests and crypto replies, canceling work on host disconnect."""
             try:
                 while line := await reader.readline():
                     try:

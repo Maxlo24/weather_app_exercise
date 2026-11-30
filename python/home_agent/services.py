@@ -28,6 +28,8 @@ _UNIT_PARAMS = {"metric": ("celsius", "kmh", "mm"), "imperial": ("fahrenheit", "
 
 
 class SearchArguments(TypedDict):
+    """Arguments for resolving a user-supplied place name."""
+
     query: Annotated[str, Field(
         min_length=2,
         max_length=200,
@@ -36,22 +38,29 @@ class SearchArguments(TypedDict):
 
 
 def _accept_integral_float(value: Any) -> Any:
+    """Accept integer-valued JSON floats as calendar-day offsets."""
     # JSON uses a single number type. Keep integer-valued offsets compatible with MCP clients.
     return int(value) if isinstance(value, float) and value.is_integer() else value
 
 
 @with_config(ConfigDict(extra="forbid", strict=True))
 class _RelativeDate(TypedDict):
+    """A calendar-day offset in the resolved location's timezone."""
+
     relative: Annotated[int, BeforeValidator(_accept_integral_float), Field(ge=-3660, le=3660)]
 
 
 @with_config(ConfigDict(extra="forbid", strict=True))
 class _AbsoluteDate(TypedDict):
+    """An explicit calendar date in YYYY-MM-DD form."""
+
     absolute: Annotated[str, Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")]
 
 
 @with_config(ConfigDict(strict=True))
 class WeatherArguments(TypedDict):
+    """Arguments for weather at an accepted location, date, and unit system."""
+
     resolutionId: Annotated[str, Field(min_length=1)]
     latitude: Annotated[FiniteFloat, Field(ge=-90, le=90)]
     longitude: Annotated[FiniteFloat, Field(ge=-180, le=180)]
@@ -63,6 +72,8 @@ class WeatherArguments(TypedDict):
 
 
 class _NominatimLocation(BaseModel):
+    """Validated location fields returned by Nominatim."""
+
     model_config = ConfigDict(strict=True)
     osm_type: str
     osm_id: int
@@ -80,17 +91,21 @@ _weather_arguments = TypeAdapter(WeatherArguments)
 
 @dataclass(frozen=True)
 class _Entry[T]:
+    """A cached value with its original creation timestamp."""
+
     value: T
     at: datetime
 
 
 def _fold(value: str) -> str:
+    """Normalize accents, case, and surrounding whitespace for place matching."""
     return "".join(
         character for character in unicodedata.normalize("NFD", value) if not unicodedata.combining(character)
     ).lower().strip()
 
 
 def _parse_candidates(raw: object) -> list[dict[str, Any]]:
+    """Validate, rank, and deduplicate Nominatim location candidates."""
     try:
         rows = _nominatim_rows.validate_python(raw)
     except ValidationError:
@@ -129,12 +144,15 @@ def _parse_candidates(raw: object) -> list[dict[str, Any]]:
 
 
 class WeatherServices:
+    """Resolve places and retrieve validated weather with local caching."""
+
     def __init__(
         self,
         client: httpx.AsyncClient | None = None,
         now: Callable[[], datetime] | None = None,
         min_search_interval: float = 1.1,
     ) -> None:
+        """Set up HTTP access, the clock, request pacing, and temporary caches."""
         self._owns_client = client is None
         self._client = client if client is not None else httpx.AsyncClient()
         self.now = now if now is not None else lambda: datetime.now(UTC)
@@ -147,10 +165,12 @@ class WeatherServices:
         self._weather: dict[tuple[float, float, str], _Entry[object]] = {}
 
     async def close(self) -> None:
+        """Close the HTTP client only when this service created it."""
         if self._owns_client:
             await self._client.aclose()
 
     async def _json(self, url: str, service: str, params: dict[str, str | float]) -> object:
+        """Fetch service JSON with timeouts and readable upstream errors."""
         try:
             async with asyncio.timeout(_HTTP_TIMEOUT):
                 response = await self._client.get(url, params=params, headers=_HEADERS, timeout=_HTTP_TIMEOUT)
@@ -171,12 +191,14 @@ class WeatherServices:
             raise ValueError(f"{service} returned invalid data. Please retry.") from None
 
     def _prune_caches(self, now: datetime) -> None:
+        """Remove expired search, location, and weather cache entries."""
         for cache in (self._searches, self._pending, self._resolutions, self._weather):
             for key, entry in list(cache.items()):
                 if now - entry.at > _LOCATION_TTL:
                     del cache[key]
 
     async def _search_candidates(self, clean: str, key: str) -> list[dict[str, Any]]:
+        """Reuse cached places or run a serialized, rate-paced search."""
         cached = self._searches.get(key)
         if cached is not None:
             return cached.value
@@ -200,6 +222,7 @@ class WeatherServices:
             return candidates
 
     async def search(self, query: str) -> dict[str, Any]:
+        """Resolve a place or return candidates requiring user clarification."""
         clean = query.strip()
         if not 2 <= len(clean) <= 200:
             raise ValueError("Enter a place name between 2 and 200 characters.")
@@ -232,6 +255,7 @@ class WeatherServices:
         }
 
     def accept_candidate(self, id: str) -> dict[str, Any]:
+        """Issue a temporary resolution ID for a current location candidate."""
         selected = self._pending.get(id)
         if selected is None or self.now() - selected.at > _LOCATION_TTL:
             raise ValueError("Please search again and select a returned location.")
@@ -240,6 +264,7 @@ class WeatherServices:
         return {"location": selected.value.copy(), "resolutionId": resolution_id}
 
     async def get_weather(self, args: dict[str, Any]) -> dict[str, Any]:
+        """Check the accepted location and return cached or newly fetched weather."""
         try:
             arguments = _weather_arguments.validate_python(args)
         except ValidationError:

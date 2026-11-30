@@ -6,6 +6,7 @@ from pathlib import Path
 
 
 def write_json(path: Path, value: dict) -> None:
+    """Write restricted-permission JSON and atomically replace the target file."""
     serialized = json.dumps(value, ensure_ascii=False, allow_nan=False)
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     temporary = path.with_suffix(path.suffix + ".tmp")

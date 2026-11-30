@@ -17,14 +17,17 @@ _UNIT_LABELS = {"metric": ("°C", "km/h", "mm"), "imperial": ("°F", "mph", "inc
 
 
 def iso_utc(value: datetime) -> str:
+    """Format an instant as UTC ISO 8601 with millisecond precision."""
     return value.astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 def local_date(now: datetime, timezone: str) -> str:
+    """Return the instant's calendar date in the requested timezone."""
     return now.astimezone(ZoneInfo(timezone)).date().isoformat()
 
 
 def _calendar_date(value: str) -> date:
+    """Parse a valid YYYY-MM-DD date or raise a user-facing error."""
     if not isinstance(value, str) or not _DATE.fullmatch(value):
         raise ValueError("Please use a valid calendar date (YYYY-MM-DD).")
     try:
@@ -34,6 +37,7 @@ def _calendar_date(value: str) -> date:
 
 
 def resolve_date(request: dict[str, Any], now: datetime, timezone: str) -> str:
+    """Resolve an absolute date or day offset in the location's calendar."""
     if request.keys() == {"absolute"}:
         return _calendar_date(request["absolute"]).isoformat()
     relative = request.get("relative")
@@ -48,6 +52,7 @@ def resolve_date(request: dict[str, Any], now: datetime, timezone: str) -> str:
 
 
 def _validate_timestamp(value: str) -> str:
+    """Validate a timezone-free local timestamp from the weather API."""
     if not _TIMESTAMP.fullmatch(value):
         raise ValueError("Expected local date and time.")
     datetime.fromisoformat(value)
@@ -55,6 +60,8 @@ def _validate_timestamp(value: str) -> str:
 
 
 class _RawModel(BaseModel):
+    """Shared strict validation rules for raw Open-Meteo response fields."""
+
     model_config = ConfigDict(strict=True)
 
 
@@ -64,6 +71,8 @@ _Precipitation = Annotated[FiniteFloat, Field(ge=0)]
 
 
 class _RawCurrent(_RawModel):
+    """Expected Open-Meteo current-condition measurements and valid time."""
+
     time: _Timestamp
     temperature_2m: FiniteFloat
     apparent_temperature: FiniteFloat | None = None
@@ -74,12 +83,16 @@ class _RawCurrent(_RawModel):
 
 
 class _RawCurrentUnits(_RawModel):
+    """Unit labels required for current weather measurements."""
+
     temperature_2m: Literal["°C", "°F"]
     wind_speed_10m: Literal["km/h", "mph"]
     precipitation: Literal["mm", "inch"]
 
 
 class _RawDaily(_RawModel):
+    """Expected daily forecast columns, preserving missing measurements."""
+
     time: Annotated[list[str], Field(min_length=1, max_length=16)]
     temperature_2m_min: list[FiniteFloat | None]
     temperature_2m_max: list[FiniteFloat | None]
@@ -92,18 +105,23 @@ class _RawDaily(_RawModel):
     @field_validator("weather_code", "precipitation_probability_max", "precipitation_sum", "sunrise", "sunset")
     @classmethod
     def _array_if_present(cls, values: list[Any] | None) -> list[Any]:
+        """Reject explicit null for an optional forecast array."""
         if values is None:
             raise ValueError("Expected a forecast array.")
         return values
 
 
 class _RawDailyUnits(_RawModel):
+    """Unit labels supplied for daily temperature and precipitation values."""
+
     temperature_2m_min: str
     temperature_2m_max: str
     precipitation_sum: str = ""
 
 
 class _RawWeather(_RawModel):
+    """Expected Open-Meteo response structure before normalization."""
+
     timezone: Annotated[str, Field(min_length=1)]
     current: _RawCurrent
     current_units: _RawCurrentUnits
@@ -114,6 +132,7 @@ class _RawWeather(_RawModel):
 def normalize_weather(
     raw: object, location: dict[str, Any], units: str, date_request: dict[str, Any], now: datetime
 ) -> dict[str, Any]:
+    """Validate weather, units, and date coverage before building the UI result."""
     try:
         data = _RawWeather.model_validate(raw)
     except ValidationError:
@@ -195,6 +214,7 @@ def normalize_weather(
 
 
 def conditions(code: float | None) -> str:
+    """Translate a WMO weather code into a display label."""
     if code is None:
         return "Conditions unavailable"
     if code in (0, 1, 2, 3):
@@ -213,10 +233,12 @@ def conditions(code: float | None) -> str:
 
 
 def _number_text(value: float) -> str:
+    """Format a number without a redundant decimal suffix or signed zero."""
     return "0" if value == 0 else str(value).removesuffix(".0")
 
 
 def _value_with_unit(value: float | None, unit: str) -> str:
+    """Render a measured value with its unit, preserving unavailable data."""
     if value is None:
         return "Unavailable"
     if abs(value) >= 1e21:
@@ -226,6 +248,7 @@ def _value_with_unit(value: float | None, unit: str) -> str:
 
 
 def format_weather_answer(result: dict[str, Any], intent: str) -> str:
+    """Build a factual current, forecast, or rain answer from validated weather."""
     label = result["location"]["label"]
     requested = result["requestedDate"]
     timezone = result["timezone"]

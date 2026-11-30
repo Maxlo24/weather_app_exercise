@@ -7,6 +7,7 @@ from langchain_core.prompts import PromptTemplate
 
 
 def _local_zone() -> ZoneInfo | None:
+    """Discover the system's IANA timezone from TZ or localtime configuration."""
     zone_name = os.environ.get("TZ", "").lstrip(":")
     if not zone_name:
         try:
